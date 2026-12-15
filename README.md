@@ -4,7 +4,7 @@ HBMR (Hint-Based Message Recovery) puts the start of a message inside a Falcon-M
 
 Over 8,192 full-capacity trials, mean signature overhead was 17–38% lower than padded Falcon-512 and Falcon-1024. Counting the message as well, whole records were 14–26% smaller on average, depending on profile and mode. A 296-byte message with a padded Falcon-512 signature is 962 bytes; in mode 11 the same message length averaged 709 bytes, 253 fewer. Table 1 of the [spec](HBMR-v4.txt) has the numbers for each mode.
 
-[Rust reference](rust/) · [HBMR v4 spec](HBMR-v4.txt) · [Test vectors](test/vectors/) · [Lean proofs](proofs/)
+[Rust reference](rust/) · [HBMR v4 paper (PDF)](HBMR-v4.pdf) · [Plain-text spec](HBMR-v4.txt) · [Test vectors](test/vectors/) · [Lean proofs](proofs/)
 
 This is experimental. HBMR v4 needs a dedicated Falcon-MRM preimage interface and has its own wire format, so ordinary Falcon and FN-DSA signing APIs can't produce these records. It is not claimed to be production-ready, constant-time or certified.
 
