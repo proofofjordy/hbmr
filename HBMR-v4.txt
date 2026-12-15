@@ -1,0 +1,421 @@
+HBMR v4
+Hint-Based Message Recovery for Falcon-512 and Falcon-1024
+Experimental working specification · 15 December 2026
+
+Status
+
+This draft defines a research profile of Falcon-MRM [2]. It changes the message
+map and the transmitted representation. It is incompatible with v3, ordinary
+Falcon signatures and FN-DSA interfaces. No security category, certification,
+constant-time implementation or production readiness is claimed.
+
+Companion reference and data: HBMR-v4-reference.zip (4.0.0, local release)
+SHA-256 6f9ef49bbbb06133474ffcc23b2079ed4a8177fed5e84b16a1ceb89541784472
+
+Abstract
+
+A verifier that knows s2 can observe each embedded message symbol through a
+short additive error. HBMR restricts symbols to a grid. The signer sends only
+the authentication and salt coordinates of s1, plus a compressed hint exactly
+when nearest-point recovery would fail. The verifier reconstructs both integer
+polynomials before accepting the message. In 8,192 full-capacity trials, the
+largest mean savings were 252.88 bytes for Falcon-512 and 476.02 bytes for
+Falcon-1024 against their padded baselines, including standalone framing.
+Section 7 gives a conditional reduction to the vector scheme in [2].
+
+1. Scope and parameters
+
+Ordinary Falcon [1] hashes a known message and recovers s1 from s2. Falcon-MRM
+[2] instead transmits both polynomials and recovers part of the message from
+their sum s1 + h*s2 modulo q. The specified Falcon-MRM-512 record is 1,251
+bytes and breaks even with padded Falcon-512 at a body length of 585 bytes.
+HBMR targets shorter bodies. It provides authenticity with public recovery,
+without confidentiality, aggregation, key discovery or replay protection.
+
+Use Rq = Z_q[X]/(X^n + 1) with q = 12289. Multiplication is negacyclic.
+All vectors are in ascending coefficient order. Indices start at zero and
+slices [a:b] exclude b. Define center(x) = ((x+6144) mod q) - 6144.
+The mod operation returns a nonnegative remainder.
+
+Profile p            0                  1
+Underlying n         512                1024
+lambda               19                 38
+gamma                15                 24
+t = lambda + gamma   34                 62
+d = n - t            478                962
+Squared norm N       34034726           70265242
+J = floor(sqrt(N))   5833               8382
+Model sigma          165.736617183      168.388571447
+Max stream bytes     4236               8448
+Padded baseline      666                1280
+
+The lambda and gamma values are exactly those of [2, Section 1.1]. The 1024
+profile uses the larger Falcon parameter set. These are research profiles.
+Mode selects payload density independently of the underlying security target.
+
+Table 1. Measured standalone sizes at full capacity, in bytes
+n     mode   B    C    hint count   mean record   p95    overhead    saved
+512    00    4   117        0          658.69     664     541.69    124.31
+512    01    8   177        3          658.63     663     481.63    184.37
+512    10   16   237     1023          663.80     669     426.80    239.20
+512    11   32   296     1024          709.12     716     413.12    252.88
+1024   00    4   238        0         1298.52    1306    1060.52    219.48
+1024   01    8   358        6         1298.71    1305     940.71    339.29
+1024   10   16   479     1024         1309.80    1317     830.80    449.20
+1024   11   32   599     1024         1402.98    1412     803.98    476.02
+
+Each row contains 1,024 records. Overhead is mean record length minus C.
+Savings equal the padded baseline minus overhead. See Section 8 for limits.
+
+2. Message encoding and hash transcript
+
+The application supplies a 32-byte chain identifier A and an authenticated
+mapping from a 32-bit sender number I to a dedicated public polynomial h and
+profile p. Require exactly n canonical coefficients in [0,q-1]. Use Falcon
+key generation for the chosen n [1]. Registration must bind key, profile and
+sender. A record cannot authorize its own key or profile.
+
+Uj(x) encodes an unsigned integer in exactly j big-endian bytes. Reject values
+outside the representable range. || denotes concatenation. Quoted literals
+are ASCII without a terminator. V(v) writes each canonical residue in exactly
+14 bits, most significant bit first, concatenates in index order, and pads
+the final byte on the right with zero bits. Pad each invocation separately.
+
+For m in {0,1,2,3}, set k=m+2, B=2^k, C=floor(d*k/8)-2 and
+E(b)=floor(b*q/B) for 0 <= b < B. The two-bit mode labels in Table 1 are m
+written in binary. Let T be an arbitrary body of 0 through 65,535 bytes.
+
+  ell = min(|T|,C)
+  P = T[0:ell]
+  O = T[ell:|T|]
+  buffer = U2(ell) || P || (C-ell zero bytes)
+
+Read the buffer most significant bit first, append (d*k mod 8) zero bits,
+and divide into d consecutive k-bit integers b[j]. Then
+
+  M1 = (E(b[0]), ..., E(b[d-1]))
+  M2 = "HBMR4/M2" || U1(p) || A || V(h) || U4(I) || U1(m) || U2(|O|) || O
+
+Let F(r,X) read SHAKE256(X) [3] as consecutive unsigned big-endian two-byte
+words. Discard words >= 61445. Reduce the remaining words modulo q and return
+the first r residues. The hash functions are
+
+  H1(rho,M1,M2) = F(lambda, "HBMR4/H1" || U1(p) || V(rho) || V(M1) || M2)
+  H2(c1)        = F(n-lambda, "HBMR4/H2" || U1(p) || V(c1))
+
+This adopts the vector packing and HashToPoint rule of [2]. That paper
+requires domain separation and leaves the exact tags open. The literals,
+profile byte, separate vector padding boundaries and application context
+above are HBMR choices. The grid replaces the optional dense byte encoding
+in [2, Section 1.4]. The ring signature extension in [2] is outside scope.
+
+3. Signing and the sampler boundary
+
+The primitive is a single preimage-sampling attempt for a supplied target c.
+A standard message-signing interface that internally selects its target and
+returns a conventional signature does not suffice. The adapter needs the
+accepted integer pair (s1,s2), or enough information to recover it exactly.
+For n=512, s1=center(c-h*s2) suffices coefficientwise. For n=1024, modular
+centering alone can lose an integer lift. A validated signing API cannot by
+itself establish assurance for this distinct entry point.
+
+1. Check the context and key binding. Fix p,m,T and compute Section 2.
+2. Draw fresh uniform rho in Z_q^gamma. Independent uniform random bytes with
+   the rejection rule in Section 2 suffice. Compute in Z_q
+
+     c1 = H1(rho,M1,M2)
+     D  = H2(c1)
+     c  = c1 || (D + (rho || M1)).
+
+3. Request one preimage with fresh, independent sampler randomness. Require
+   s1+h*s2=c in Rq. The combined squared norm is the sum of the squares of
+   all 2n integer coefficients. If it exceeds N, discard the attempt and
+   restart at step 2, refreshing both salt and sampler randomness [2, Alg. 3].
+   Fail closed on randomness, sampler, arithmetic, interface or output errors.
+   The sole permitted protocol retry is norm rejection. This restriction
+   does not change the internal sampling algorithm.
+
+4. Only after acceptance by the norm check, compute for every j in [0,d)
+
+     u[j] = (E(b[j]) - s1[t+j]) mod q
+     g(u) = smallest i minimizing |center(E(i)-u)| over 0 <= i < B
+     a    = 1 if any b[j] differs from g(u[j]), else 0.
+
+   Use exact integer distance, independently of probability quantization.
+   For B=32, g(192)=0 and g(193)=1. If a=1 encode all d symbols, in order.
+   No retry may depend on a, a hint length, a coefficient, a lift or size.
+
+5. Let e=1 if any |s1[t+j]|>6144 and e=0 otherwise. Profile 0 requires e=0.
+   For profile 1 there is at most one such j since 2*6145^2 > N. When e=1
+   append U2(j), its zero-based index, as two uniform byte tokens. This preserves
+   the actual integer preimage without any additional sampler rejection.
+6. Emit Section 4. Failure to fit a transport budget is an application
+   error. Never select among multiple signatures by compressed length.
+
+The codec takes only inputs reconstructible from a released valid record
+and the public context. It makes no additional use of the secret key. This
+statement excludes rejected attempts, unreleased outputs, faults, randomness
+and the sampler itself. It does not prove timing or physical nonleakage.
+Do not compute hints, flags, lift positions or entropy streams on rejected
+candidates. A deployment must protect rejected state and abandoned outputs.
+
+4. Canonical wire format and integer coding
+
+One externally delimited record is exactly
+
+  "HBM4" || U4(I) || U1(16*e + 8*p + 2*m + a) || U2(|O|) || O || S.
+
+The fixed header is 11 bytes. The top three control bits are zero. The
+overflow length counts bytes. S is one standalone byte-oriented rANS stream
+[4]. No shared state, chunking, alignment bytes or alternate encoding is
+allowed. The forward token order is all n coefficients of s2, then the first
+t of s1, then d hint symbols if a=1, then the two index bytes if e=1.
+
+4.1 Integer tables
+
+Let K=2^96, W[0]=K. Choose r[0] by profile
+
+  0    79226720370040487022433944886
+  1    79226765436650140132995742622
+
+These integers approximate K*exp(-1/(2*sigma^2)) rounded to nearest.
+Their literal values are normative. Set z=floor(r[0]^2/K). For i=0..6143,
+
+  W[i+1] = floor(W[i]*r[i]/K)
+  r[i+1] = floor(r[i]*z/K).
+
+Generate with exact wide integers. For ordered weights w[i] and frequency
+total M, start with all indices active and R=M. Let Z be the sum of active
+weights. Simultaneously assign frequency 1 to all active i with R*w[i]<Z.
+Remove those indices, subtract their count from R, recompute Z and repeat
+until no such indices remain. Assign floor(R*w[i]/Z) to remaining indices.
+Award each unallocated unit to a distinct remaining index in descending
+order of (R*w[i] mod Z), breaking ties by lower index. The cumulative table
+starts at 0 and adds frequencies in index order, ending at M.
+
+Coefficients use M=65536. The alphabet is -1024 through 1024 in ascending
+order with weights W[abs(x)], followed by escape of weight zero. For
+1024<abs(x)<=J encode escape followed by the two bytes of U2(x+J), high
+byte first. Uniform byte tokens use M=256 and all frequencies 1. An escape
+representing a central value or a value outside [-J,J] is invalid.
+
+For a hint, M=4096 and index i=0..B-1 has weight W[abs(center(E(i)-u))].
+Use the exact context (B,u). At least one point has distance <=1536 and
+positive weight. The model estimates relative probabilities, never validity.
+
+Table check. Concatenate U2 frequencies of the coefficient table and then
+the hint tables in B order 4,8,16,32 and u order 0..12288, each in index
+order. The SHA-256 digests are
+
+  0  cebbfab2d4ee83caa755ef595a4a08fa26fa1fcea293728dfc3f44b08469ab07
+  1  44a72ae39bf653f80ebcba56f6e99031986453c35504e8ab20cca0d148cb33ae
+
+4.2 State rules
+
+Set L=2^23. Write f for a token frequency and p0 for its lower cumulative
+endpoint. Start x=L. Process tokens in reverse order, including byte tokens.
+
+  while x >= 256*(L/M)*f
+      append x mod 256 to a byte stack
+      x = floor(x/256)
+  x = M*floor(x/f) + (x mod f) + p0
+
+S is U4(x) followed by the stack in reverse append order. To decode, read
+U4(x) and require L<=x<256*L. For each forward token choose the unique
+interval p0 <= (x mod M) < p0+f. Then
+
+  x = f*floor(x/M) + (x mod M) - p0
+  while x < L
+      consume the next byte y or reject on underflow
+      x = 256*x+y
+
+At completion require x=L and exactly zero remaining bytes.
+
+5. Verification and recovery
+
+Reject on any error. Do not release a partial result.
+
+1. Require correct magic, complete header, zero reserved bits, known sender,
+   matching profile, valid context and canonical h. Require e=0 for p=0.
+   Require |O|<=65535-C, exactly that many overflow bytes, and a remaining
+   stream length of 4 through the profile maximum. Reconstruct M2.
+2. Decode s2 and the first t coefficients of s1 with Section 4. Reject if
+   their partial norm exceeds N. Compute in Rq and Z_q
+
+     v   = h*s2
+     w   = s1[0:t]+v[0:t]
+     c1  = w[0:lambda]
+     D   = H2(c1)
+     rho = w[lambda:t]-D[0:gamma]
+     u[j]= v[t+j]-D[gamma+j].
+
+3. If a=0 use b[j]=g(u[j]). Otherwise decode each b[j] using its exact
+   table. Require a to equal the indicator in Section 3. Reject unnecessary
+   hints. Initially set s1[t+j]=center(E(b[j])-u[j]).
+4. If e=1 decode two uniform bytes as index j, require j<d and let
+   x=s1[t+j]. Replace it by x-q if x>0, otherwise x+q. Require magnitude
+   in [6145,J]. Check final rANS state and exhaustion.
+5. Recover the prefix length from the first 16 payload bits. Require ell<=C.
+   Extract exactly ell prefix bytes. Set T=P||O. Reapply Section 2 and
+   require exactly the same b and O. This checks the body limit, maximal
+   prefix, zero padding bytes and zero unused bits.
+6. Require combined squared norm <=N and H1(rho,M1,M2)=c1. Use checked
+   arithmetic, including a sufficiently wide norm accumulator. Re-encode
+   the entire record from (I,p,m,T,s1,s2), rederiving both flags. Require
+   byte-for-byte equality with the original record. Return (I,p,m,T).
+
+The byte comparison is mandatory on every verification in the reference
+procedure. The verifier pays for a second entropy-coding pass. A direct
+decoder may omit that pass only if proved equivalent on all inputs for the
+same authenticated context, including malformed, truncated and trailing
+data. Equivalence requires identical rejection or the same full opened
+witness (mode, body, integer s1 and s2), even if only the body and public
+identifiers are released. Agreement on a test corpus alone is insufficient.
+
+6. Correctness and canonical encoding
+
+Lemma 1. Encoding and decoding the accepted preimage are inverse operations.
+
+Proof. Since M divides L, after encoder normalization the reduced state y
+lies in [(L/M)*f,256*(L/M)*f). The quotient and remainder update maps it
+to [L,256*L), with residue in the symbol's unique interval. The decoder
+recovers y and restores precisely the removed bytes in reverse order.
+At most two bytes are removed per token because M<=65536. The stream bound
+is 4+2*(3*(n+t)+d+2*p). The escape map is one-to-one on the allowed tails.
+
+For an honest pair, w recovers c1 and the masked salt. Subtracting the mask
+gives u[j]=E(b[j])-s1[t+j] modulo q. The flag rule or the hint returns the
+original symbols. For profile 0, J<q/2 guarantees exact centering. For
+profile 1 each residue has at most two lifts in [-J,J]. At most one suffix
+coefficient needs the alternative lift, and the index identifies it. Thus
+the recovered pair, body and hash input are exact. QED.
+
+Lemma 2. Fix a context and an accepted Falcon-MRM tuple (M2,s1,s2). There
+is at most one accepted HBMR byte string for it.
+
+Proof. The tuple determines c, rho and M1 by [2, Algorithm 4]. M2 fixes the
+profile, mode, sender and overflow. E is injective on the symbol alphabet.
+The length and zero rules uniquely determine T. Both flags, the optional
+index, all token contexts and the initial encoder state are deterministic.
+The final re-encoding comparison requires exactly those bytes. QED.
+
+This is uniqueness per mathematical signature. Randomized signing may
+legitimately produce different signatures for the same body.
+
+Lift canonicality is relative to the full integer tuple. The flag must
+equal the predicate in Section 3 and the index, when present, must be the
+unique noncentral suffix position. The verifier never chooses between
+integers by preferring the smaller norm. For a central value x and energy R
+in all other coordinates, the other representative fits exactly when
+
+  R + (12289 - abs(x))^2 <= N.
+
+For profile 1 this requires abs(x) >= 3907 even at R=0. The actual threshold
+depends on R. If both representatives fit, replacing one with the other
+changes s1 while preserving the residue. It gives a different integer
+signature, outside the uniqueness claim of Lemma 2. No zero-probability
+assumption about such coefficients is made. A strong-security claim must
+account for this event in the underlying integer-vector game. A scheme
+that identifies signatures modulo q needs a different argument.
+
+7. Conditional unforgeability theorem
+
+Fix one honest key, profile and authenticated context. Let the signed
+application message be (m,T). Let MRM denote the integer-vector scheme of
+[2, Algorithms 3 and 4] instantiated with precisely the hashes, salt,
+sampler and restart rule above. It returns (M2,s1,s2). Use classical adaptive
+signing queries. Ordinary freshness requires a previously unsigned message.
+Strong freshness requires a message and signature pair never returned,
+even for a previously signed message.
+
+Theorem. For X in {EUF-CMA, SUF-CMA}, an HBMR adversary A yields an MRM
+adversary B such that
+
+  Adv_X(HBMR,A) <= Adv_X(MRM,B)
+  Qsign(B) <= Qsign(A)
+  time(B) <= time(A) + Qsign(A)*Tmap + Topen + Tsetup.
+
+Tmap bounds message mapping and public recoding of one oracle response.
+Topen bounds one verification and extraction. Tsetup includes public table
+construction. These are wrapper costs in the same computation model,
+using expected costs for unbounded rejection sampling. Apart from relayed
+hash queries, B needs at most one H1 and one H2 query to open the final
+record. Recoding a supplied preimage needs neither. There is no additional
+probability loss from guessing a mode, hint or salt.
+
+Proof. B forwards its public key. On each legal query it maps (m,T) to
+(M1,M2), obtains one MRM signature, and encodes it by Sections 3 and 4
+without resampling. The response distribution is identical by Lemma 1 and
+the matching restart rule. B opens the final accepted record and submits
+(M2,s1,s2). By construction s1+h*s2=c1||(H2(c1)+(rho||M1)) modulo q.
+The norm and H1 checks imply MRM acceptance. The map is injective because
+M2 includes m and O and M1 recovers the length and prefix. A fresh HBMR
+message therefore gives a fresh MRM message. In the strong game a repeated
+underlying tuple would force exactly the earlier bytes by Lemma 2,
+contradicting strong freshness. QED.
+
+This proves a wrapper implication, conditional on the specified base game.
+Ordinary security alone does not imply the strong result. The classical
+random-oracle argument in [2, Lemma 1, Eq. 1] uses the stated lambda and
+gamma and a signing-query budget up to 2^64. It does not supply a multi-user
+or quantum random-oracle bound for this deployment. No proof of SHAKE256
+as an ideal oracle, sampler implementation security or joint key reuse is
+claimed. A separate analysis is needed for different base interfaces.
+
+8. Evidence and remaining work
+
+The companion contains two research implementations of the same design
+parameterized for 512 and 1024. They share code ancestry. For each profile,
+eight public test keys and 128 deterministic pseudorandom bodies per key
+per mode supplied 4,096 full-capacity records. The Falcon reference tree
+sampler [5] supplied integer preimages. All records were recovered and
+checked. The p95 is nearest rank. The counts are observations, not bounds.
+
+For a 150-byte body at n=512 in mode 01, 256 trials averaged 658.42 bytes
+versus 816 bytes for body plus padded Falcon. A 295-byte body in mode 11
+averaged 709.02 versus 961 bytes. The advantage depends on body size and
+mode. The record includes the sender, flags, length, overflow, rANS state
+and hint. The baseline excludes a sender identifier. Neither figure includes
+outer transport framing or key registration. The comparison includes gains
+from coefficient coding. It does not isolate the effect of recovery alone.
+No workload frequency or network-wide throughput claim follows.
+
+The offline HBMR tests use 40 positive records, 83 named negative fixtures,
+intermediate transcripts and additional component tests. The mock adapter
+checks that two rejected attempts precede exactly one encoding and that an
+output failure does not cause a retry. Synthetic tests cover noncentral
+1024 lifts. Final equality failure is tested by injecting a mismatched
+encoder. These tests do not establish exhaustive branch coverage or validate
+Falcon signing. No timing evidence is claimed.
+
+Before deployment, independently implement and cross-check the codec,
+review the theorem and its base assumptions, analyze multi-user and quantum
+security for the intended claim, and verify the sampler boundary, key
+binding, randomness, rejection handling and leakage properties of the
+specific implementation. Complete malformed-input and resource testing,
+ledger replay and upgrade rules, and representative workload comparisons.
+The companion READINESS.md separates these tasks from standardization.
+
+NIST described fixed-point key generation and signing as a plan for FIPS
+206 [6]. This reference uses an earlier Falcon implementation with emulated
+binary64. It does not implement that plan. Any adoption of a future FN-DSA
+profile requires a versioned review of its target hash, key generation,
+sampler, validation interface, retry behavior and test vectors.
+
+References
+
+[1] Falcon team. Falcon specification v1.2, Section 3.13, Table 3.3.
+    https://falcon-sign.info/falcon.pdf
+[2] F. Günther, V. Lyubashevsky and R. Schmidt. FALCON with message recovery,
+    a specification. Cryptology ePrint 2026/420.
+    https://eprint.iacr.org/2026/420
+    Full-text mirror https://opencryptology.org/2026/420.pdf
+[3] NIST. FIPS 202, SHA-3 Standard.
+    https://doi.org/10.6028/NIST.FIPS.202
+[4] J. Duda. Asymmetric numeral systems.
+    https://arxiv.org/abs/1311.2540
+[5] Falcon reference implementation, 2021-11-01.
+    https://falcon-sign.info/Falcon-impl-20211101.zip
+[6] R. Perlner for the NIST FIPS 206 team. New plan for FN-DSA,
+    28 September 2026. Planning discussion.
+    https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/7z-y5qp-W2Y
