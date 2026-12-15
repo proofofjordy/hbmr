@@ -2,6 +2,29 @@ import HBMR
 open HBMR
 def ints (s : String) : List Int := if s.isEmpty then [] else (s.splitOn " ").map String.toInt!
 def bytes (s : String) : Bytes := (ints s).map fun x => oct x.toNat
+private def digit (c : Char) : Nat :=
+  if c.isDigit then c.toNat - 48 else c.toNat - 87
+
+private def unhex : List Char → Bytes
+  | a :: b :: rest => oct (16 * digit a + digit b) :: unhex rest
+  | _ => []
+
+-- These mutations use the front, chain and H2 output of the empty mode-00 case.
+private def rejects (c : Context) (o : Oracle) : IO Unit := do
+  let data ← IO.FS.readFile s!"../test/reject/{c.profile.n}.txt"
+  let mut seen : List String := []
+  for line in data.splitOn "\n" do
+    let rule := (line.takeWhile (· != '|')).toString
+    if ["unnecessary hint","padding","unused bits","lift forbidden","lift index",
+        "lift magnitude"].contains rule && !seen.contains rule then
+      let [_,chain,raw] := line.splitOn "|" | throw (IO.userError "malformed fixture")
+      let bs := unhex raw.toList
+      unless unhex chain.toList == c.chain && bs.length >= 15 && (verifyWire o c bs).isNone do
+        throw (IO.userError s!"negative fixture failed {rule}")
+      seen := rule :: seen
+  unless seen.length == 4 + c.profile.tag do throw (IO.userError "missing negative fixtures")
+  IO.println s!"{c.profile.n} rejected {seen.length} selected malformed records"
+
 def runTest (path : String) : IO Unit := do
   let lines := (← IO.FS.readFile path).splitOn "\n"
   let p := if lines[0]! = "512" then Profile.f512 else Profile.f1024
@@ -30,6 +53,7 @@ def runTest (path : String) : IO Unit := do
         unless Coding.encodeRecord c w == some bs do throw (IO.userError "encoding mismatch")
         unless verifyWire o c bs == some w do throw (IO.userError "opening mismatch")
         unless verifyWire o c (bs ++ [oct 0]) == none do throw (IO.userError "trailing data")
+        if path.endsWith "_0" then rejects c o
         IO.println s!"{path} OK"
         return
   throw (IO.userError "context mismatch")

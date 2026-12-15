@@ -231,6 +231,7 @@ theorem payload_roundtrip (p : Profile) (m : Mode) (body : Bytes) :
   rw [hbytes, prefix_roundtrip _ _ (cap_small p m), List.take_append_drop]
 
 /-- The verifier accepts only fixed points of the complete split/repack operation. -/
+/- Auxiliary payload-only decoder. The full verifier compares mkRecord instead. -/
 def checkedUnpack (p : Profile) (m : Mode) (b : List Nat) (ov : Bytes) : Option Bytes :=
   let t := unpack p m b ov
   if t.length ≤ 65535 ∧ symbols p m t = b ∧ t.drop (cap p m) = ov then some t else none
@@ -437,6 +438,7 @@ theorem center_small (x : Int) (h : x.natAbs ≤ 6144) : center x = x := by
   unfold center
   omega
 
+/- Auxiliary scalar check for adapters recovering s1 in profile 0. -/
 theorem center_recovers_512 (s point : Int) (h : s.natAbs ≤ 5833) :
     center (point - residue (point - s)) = s := by
   unfold residue center
@@ -683,7 +685,7 @@ theorem centered_unmask (u xs : Coeffs) (hl : u.length = xs.length) :
       rw [he, ih xs h]
 
 /-- Falcon-MRM validity in verifier (extraction) form. The first two vector
-    slices are c1 and rho. The last is unmask u tail. No wire predicates occur. -/
+    slices are c1 and rho. The last is unmask u tail. Includes the HBMR body length bound. -/
 def MRMValid (o : Oracle) (c : Context) (w : Witness) : Prop :=
   let p := c.profile
   let v := view o c w.sig.front
@@ -691,7 +693,6 @@ def MRMValid (o : Oracle) (c : Context) (w : Witness) : Prop :=
   w.sig.front.pre.length = p.t ∧ w.sig.front.s2.length = p.n ∧
   w.sig.tail.length = p.d ∧ w.sig.energy ≤ p.limit ∧
   v.c1.length = p.lam ∧ v.rho.length = p.gam ∧ v.u.length = p.d ∧
-  v.u.map residue = v.u ∧
   unmask v.u w.sig.tail = msg1 p w.message ∧
   hash1 o p v.rho (msg1 p w.message) (msg2 c w.message) = v.c1
 
@@ -714,7 +715,14 @@ theorem valid_parts {o : Oracle} {c : Context} {w : Witness} (h : MRMValid o c w
     unmask (view o c w.sig.front).u w.sig.tail = msg1 c.profile w.message ∧
     hash1 o c.profile (view o c w.sig.front).rho
       (msg1 c.profile w.message) (msg2 c w.message) = (view o c w.sig.front).c1 := by
-  obtain ⟨_, _, _, ht, _, _, _, hu, hr, hm, hh⟩ := h
+  obtain ⟨_, _, _, ht, _, _, _, hu, hm, hh⟩ := h
+  have hr : (view o c w.sig.front).u.map residue = (view o c w.sig.front).u := by
+    simp only [view, List.map_zipWith]
+    have idm : (fun x y : Int => residue (residue (x-y))) = (fun x y => residue (x-y)) := by
+      funext x y
+      unfold residue
+      omega
+    rw [idm]
   exact ⟨hu.trans ht.symm, hr, hm, hh⟩
 
 theorem observations_agree {o : Oracle} {c : Context} {w : Witness}
@@ -1465,11 +1473,12 @@ used by wire_unique, accepted_lift or either freshness lemma.
 
 verify_mkRecord is unconditional for valid parsed witnesses. verify_complete
 at the byte boundary requires success of encodeRecord and an honest parse.
-The allocator's total success and end-to-end parser inversion for every
-valid input remain open. rans_roundtrip is about a known interval trace.
+Allocator.lean proves success for positive mass and sufficient budget.
+Stream.lean bounds emitted bytes for successful tokenizations. Composition
+through the full parser remains open. rans_roundtrip uses a known trace.
 readSymbol_push separately proves one symbol lookup and state transition.
 
-The claims are about this model. No equivalence with Python or C, security
+The claims are about this model. No equivalence with Rust, Python or C, security
 game bound, sampler claim or side-channel claim follows from typechecking.
 -/
 
