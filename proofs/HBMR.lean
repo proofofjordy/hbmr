@@ -10,8 +10,8 @@ Section numbers refer to HBMR-v4.txt. This replaces the v3 record model.
 * Context fixes the chain, public key, sender and profile. Oracle supplies F.
 * The record model separates a decoded hint from its entropy representation.
 * The byte verifier checks a proposed parse and compares the entire re-encoding.
-  Its uniqueness theorem needs no law about the parser. Its completeness
-  theorem requires the parser to invert the encoder on honest inputs.
+  Complete.lean proves byte-level completeness and direct decoding
+  equivalence for this concrete parser.
 * See "Proof boundary" at the end. No claim about probability or side channels.
 -/
 
@@ -814,7 +814,7 @@ theorem verify_inj {o : Oracle} {c : Context} {r s : Record} {w z : Witness}
 /-! ## 4.1. Frequency tables and escape rules
 
 The allocation is executable. Its checked constructor certifies a returned
-row. Total success of the allocator on all contexts is a separate obligation.
+row. Allocator.lean proves general success and Tables.lean covers all v4 rows.
 -/
 namespace Coding
 
@@ -1471,12 +1471,10 @@ operation as a parameter. MRMValid uses the base verifier's recovered
 coordinates. No assumption of wire injectivity or of a perfect parser is
 used by wire_unique, accepted_lift or either freshness lemma.
 
-verify_mkRecord is unconditional for valid parsed witnesses. verify_complete
-at the byte boundary requires success of encodeRecord and an honest parse.
-Allocator.lean proves success for positive mass and sufficient budget.
-Stream.lean bounds emitted bytes for successful tokenizations. Composition
-through the full parser remains open. rans_roundtrip uses a known trace.
-readSymbol_push separately proves one symbol lookup and state transition.
+verify_complete is a generic lemma for abstract parsers. Complete.lean
+discharges its two additional premises for Coding.parse and derives
+wire_complete, direct_equivalent and preimage_roundtrip. Equation.lean
+uses the output length contract in the signing-to-recovery direction.
 
 The claims are about this model. No equivalence with Rust, Python or C, security
 game bound, sampler claim or side-channel claim follows from typechecking.

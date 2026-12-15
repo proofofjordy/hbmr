@@ -5,7 +5,7 @@ mkdir -p .build
 export LEAN_PATH="$PWD/.build"
 lean --version
 lean -DwarningAsError=true -o .build/HBMR.olean HBMR.lean
-for module in Equation Transcript Allocator Stream; do
+for module in Transcript Equation Allocator Tables Stream Inverse Paths Fields Framing Complete; do
   lean -DwarningAsError=true -o ".build/$module.olean" "$module.lean"
 done
 lean -DwarningAsError=true test/Check.lean

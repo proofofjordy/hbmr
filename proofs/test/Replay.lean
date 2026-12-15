@@ -1,4 +1,4 @@
-import HBMR
+import Complete
 open HBMR
 def ints (s : String) : List Int := if s.isEmpty then [] else (s.splitOn " ").map String.toInt!
 def bytes (s : String) : Bytes := (ints s).map fun x => oct x.toNat
@@ -19,7 +19,8 @@ private def rejects (c : Context) (o : Oracle) : IO Unit := do
         "lift magnitude"].contains rule && !seen.contains rule then
       let [_,chain,raw] := line.splitOn "|" | throw (IO.userError "malformed fixture")
       let bs := unhex raw.toList
-      unless unhex chain.toList == c.chain && bs.length >= 15 && (verifyWire o c bs).isNone do
+      unless unhex chain.toList == c.chain && bs.length >= 15 && (verifyWire o c bs).isNone &&
+          (verifyDirect o c bs).isNone do
         throw (IO.userError s!"negative fixture failed {rule}")
       seen := rule :: seen
   unless seen.length == 4 + c.profile.tag do throw (IO.userError "missing negative fixtures")
@@ -50,9 +51,14 @@ def runTest (path : String) : IO Unit := do
           else []⟩
         unless msg2 c x == m2 && pack14 (msg1 p x) == m1pack && pack14 rho == salt do
           throw (IO.userError "transcript mismatch")
+        unless unmask s1 (mul p.n c.h w.sig.front.s2) == target o c x rho do
+          throw (IO.userError "signing equation mismatch")
         unless Coding.encodeRecord c w == some bs do throw (IO.userError "encoding mismatch")
         unless verifyWire o c bs == some w do throw (IO.userError "opening mismatch")
-        unless verifyWire o c (bs ++ [oct 0]) == none do throw (IO.userError "trailing data")
+        unless verifyDirect o c bs == some w do throw (IO.userError "direct opening mismatch")
+        let trailing := bs ++ [oct 0]
+        unless (verifyWire o c trailing).isNone && (verifyDirect o c trailing).isNone do
+          throw (IO.userError "trailing data")
         if path.endsWith "_0" then rejects c o
         IO.println s!"{path} OK"
         return

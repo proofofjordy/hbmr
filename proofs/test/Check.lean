@@ -1,7 +1,4 @@
-import Equation
-import Transcript
-import Allocator
-import Stream
+import Complete
 open HBMR
 
 -- The two equal-distance and adjacent contexts from section 3.
@@ -26,3 +23,15 @@ open HBMR
 #print axioms HBMR.hash1_input_injective
 #print axioms HBMR.Coding.rowFor_success
 #print axioms HBMR.Coding.stream_guard
+#print axioms HBMR.Coding.coeff_ready
+#print axioms HBMR.Coding.hint_ready
+#print axioms HBMR.Coding.push_pop
+#print axioms HBMR.Coding.tokens_total
+#print axioms HBMR.valid_iff_preimage
+#print axioms HBMR.codec_exact
+#print axioms HBMR.wire_complete
+#print axioms HBMR.wire_iff
+#print axioms HBMR.direct_equivalent
+#print axioms HBMR.preimage_roundtrip
+#print axioms HBMR.authenticate_iff
+#print axioms HBMR.fresh_from_signing_log
