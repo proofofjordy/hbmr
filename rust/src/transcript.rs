@@ -49,7 +49,7 @@ fn point(hash: Shake256, out: &mut [u16]) {
     }
 }
 
-pub(crate) fn h1(
+pub(crate) fn h1<const GRID: bool>(
     c: &Context,
     m: Mode,
     ov: &[u8],
@@ -59,13 +59,13 @@ pub(crate) fn h1(
     out: &mut [u16],
 ) {
     let mut h = Shake256::default();
-    h.update(b"HBMR4/H1");
+    h.update(if GRID { b"HBMR5/H1" } else { b"HBMR4/H1" });
     h.update(&[c.profile as u8]);
     for v in [rho, m1] {
         let n = pack(v, buf);
         h.update(&buf[..n]);
     }
-    h.update(b"HBMR4/M2");
+    h.update(if GRID { b"HBMR5/M2" } else { b"HBMR4/M2" });
     h.update(&[c.profile as u8]);
     h.update(&c.chain);
     h.update(&c.packed[..c.profile.degree() * 7 / 4]);
@@ -76,11 +76,11 @@ pub(crate) fn h1(
     point(h, out);
 }
 
-pub(crate) fn h2(c: &Context, first: &[u16], out: &mut [u16]) {
+pub(crate) fn h2<const GRID: bool>(c: &Context, first: &[u16], out: &mut [u16]) {
     let mut buf = [0; 67];
     let n = pack(first, &mut buf);
     let mut h = Shake256::default();
-    h.update(b"HBMR4/H2");
+    h.update(if GRID { b"HBMR5/H2" } else { b"HBMR4/H2" });
     h.update(&[c.profile as u8]);
     h.update(&buf[..n]);
     point(h, out);

@@ -123,3 +123,68 @@ fn corrupt_and_reuse() {
         }
     }
 }
+
+#[cfg(feature = "grid-salt")]
+#[test]
+fn grid_records() {
+    use hbmr::Mode;
+    fn words<'a>(data: &mut &'a [u8], count: usize) -> impl Iterator<Item = u16> + 'a {
+        let (left, right) = data.split_at(2 * count);
+        *data = right;
+        left.as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
+    }
+
+    let mut ws = Workspace::new();
+    let mut dst = [0; MAX_RECORD];
+    for p in PROFILES {
+        let a = case(p, 0);
+        assert_eq!(ws.verify_grid(&a.c, &a.record).err(), Some(Error::Header));
+        for m in Mode::ALL {
+            let n = p.degree();
+            let cap = p.grid_capacity(m);
+            let path = format!(
+                "{}/grid-salt/vectors/{}-{}.bin",
+                env!("CARGO_MANIFEST_DIR"),
+                n,
+                m as u8
+            );
+            let data = std::fs::read(path).unwrap();
+            let (body, mut record) = data.split_at(cap + 1);
+            let rho: Vec<_> = words(&mut record, p.salt_len()).collect();
+            let target: Vec<_> = words(&mut record, n).collect();
+            let s1: Vec<_> = words(&mut record, n).map(|x| x as i16).collect();
+            let s2: Vec<_> = words(&mut record, n).map(|x| x as i16).collect();
+            let ready = ws.prepare_grid(&a.c, m, body, &rho).unwrap();
+            assert_eq!(ready.target(), target);
+            let len = ready.finish(&s1, &s2, &mut dst).unwrap();
+            assert_eq!(&dst[..len], record);
+            let v = ws.verify_grid(&a.c, record).unwrap();
+            assert_eq!((v.prefix, v.overflow), body.split_at(cap));
+            assert_eq!(v.mode, m);
+            assert_eq!(v.salt, rho);
+            assert_eq!(v.s1, s1);
+            assert_eq!(v.s2, s2);
+            assert_eq!(ws.verify(&a.c, record).err(), Some(Error::Header));
+            dst[3] = b'4';
+            assert!(ws.verify(&a.c, &dst[..len]).is_err());
+            dst[3] = b'5';
+            assert!(ws.verify_grid(&a.c, &dst[..len - 1]).is_err());
+            assert!(ws.verify_grid(&a.c, &dst[..len + 1]).is_err());
+            for pos in [8, 9, 10, 11, 12, len / 2, len - 1] {
+                dst[pos] ^= 1;
+                assert!(ws.verify_grid(&a.c, &dst[..len]).is_err());
+                dst[pos] ^= 1;
+            }
+            let mut bad = rho;
+            bad[0] = Q;
+            assert!(matches!(
+                ws.prepare_grid(&a.c, m, body, &bad),
+                Err(Error::Salt)
+            ));
+        }
+    }
+}

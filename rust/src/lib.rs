@@ -3,6 +3,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod grid;
 mod ntt;
 mod rans;
 mod transcript;
@@ -63,7 +64,42 @@ impl Mode {
     }
 }
 
+impl Profile {
+    /// Experimental grid-salt prefix capacity in bytes.
+    #[cfg(feature = "grid-salt")]
+    pub const fn grid_capacity(self, mode: Mode) -> usize {
+        self.layout::<true>().capacity(mode)
+    }
+
+    const fn layout<const GRID: bool>(self) -> Params {
+        let mut p = self.params();
+        if GRID {
+            p.rank_bits = match self {
+                Self::Falcon512 => 204,
+                Self::Falcon1024 => 327,
+            };
+            p.t = p.lam;
+            p.d = p.n - p.t;
+            p.stream = 4 + 2 * (3 * (p.n + p.t) + p.d + 2 * self as usize);
+        }
+        p
+    }
+}
+
+impl Params {
+    const fn capacity(&self, m: Mode) -> usize {
+        (self.d * m.bits() - self.rank_bits) / 8 - 2
+    }
+    const fn rank_bytes(&self) -> usize {
+        self.rank_bits.div_ceil(8)
+    }
+    const fn skip(&self) -> usize {
+        self.rank_bytes() * 8 - self.rank_bits
+    }
+}
+
 struct Params {
+    rank_bits: usize,
     n: usize,
     lam: usize,
     t: usize,
@@ -90,6 +126,7 @@ impl Profile {
     const fn params(self) -> Params {
         match self {
             Self::Falcon512 => Params {
+                rank_bits: 0,
                 n: 512,
                 lam: 19,
                 t: 34,
@@ -100,6 +137,7 @@ impl Profile {
                 tables: &rans::TABLES[0],
             },
             Self::Falcon1024 => Params {
+                rank_bits: 0,
                 n: 1024,
                 lam: 38,
                 t: 62,
@@ -142,6 +180,13 @@ impl Context {
     }
 }
 
+// Leave one look-ahead byte for cross-byte symbols.
+const PAYLOAD: usize = if cfg!(feature = "grid-salt") {
+    618
+} else {
+    603
+};
+
 /// Exclusive fixed-size storage. Reuse one per in-flight operation.
 pub struct Workspace {
     s1: [i16; 1024],
@@ -149,7 +194,7 @@ pub struct Workspace {
     v: [u16; 1024],
     target: [u16; 1024],
     message: [u16; 1024],
-    payload: [u8; 603],
+    payload: [u8; PAYLOAD],
     stream: [u8; MAX_STREAM],
 }
 impl Default for Workspace {
@@ -160,7 +205,7 @@ impl Default for Workspace {
 
 /// A single attempt. Discard after a norm failure and prepare with fresh randomness.
 #[must_use]
-pub struct Prepared<'a> {
+pub struct Prepared<'a, const GRID: bool = false> {
     ws: &'a mut Workspace,
     ctx: &'a Context,
     mode: Mode,
@@ -205,7 +250,7 @@ impl Workspace {
             v: [0; 1024],
             target: [0; 1024],
             message: [0; 1024],
-            payload: [0; 603],
+            payload: [0; PAYLOAD],
             stream: [0; MAX_STREAM],
         }
     }
@@ -218,23 +263,49 @@ impl Workspace {
         body: &'a [u8],
         rho: &[u16],
     ) -> Result<Prepared<'a>> {
-        let p = c.profile.params();
+        self.prepare_inner::<false>(c, m, body, rho)
+    }
+
+    /// Experimental HBM5. Use only with public test inputs.
+    #[cfg(feature = "grid-salt")]
+    pub fn prepare_grid<'a>(
+        &'a mut self,
+        c: &'a Context,
+        m: Mode,
+        body: &'a [u8],
+        rho: &[u16],
+    ) -> Result<Prepared<'a, true>> {
+        self.prepare_inner::<true>(c, m, body, rho)
+    }
+
+    fn prepare_inner<'a, const GRID: bool>(
+        &'a mut self,
+        c: &'a Context,
+        m: Mode,
+        body: &'a [u8],
+        rho: &[u16],
+    ) -> Result<Prepared<'a, GRID>> {
+        let p = c.profile.layout::<GRID>();
         if body.len() > MAX_BODY {
             return Err(Error::Length);
         }
-        if rho.len() != p.t - p.lam || rho.iter().any(|&x| x >= Q) {
+        if rho.len() != c.profile.salt_len() || rho.iter().any(|&x| x >= Q) {
             return Err(Error::Salt);
         }
-        let len = body.len().min(c.profile.capacity(m));
+        let len = body.len().min(p.capacity(m));
         let overflow = &body[len..];
         self.payload.fill(0);
-        self.payload[..2].copy_from_slice(&(len as u16).to_be_bytes());
-        self.payload[2..2 + len].copy_from_slice(&body[..len]);
+        let (rank, payload) = self.payload.split_at_mut(p.rank_bytes());
+        if GRID {
+            grid::pack(rho, rank);
+        }
+        payload[..2].copy_from_slice(&(len as u16).to_be_bytes());
+        payload[2..2 + len].copy_from_slice(&body[..len]);
         for j in 0..p.d {
-            self.message[p.t + j] = self.symbol(m, j) as u16 * m.step();
+            self.message[p.t + j] = self.symbol(m, j, p.skip()) as u16 * m.step();
         }
         let (first, rest) = self.target[..p.n].split_at_mut(p.lam);
-        transcript::h1(
+        transcript::h1::<GRID>(
             c,
             m,
             overflow,
@@ -243,10 +314,11 @@ impl Workspace {
             &mut self.stream,
             first,
         );
-        transcript::h2(c, first, rest);
+        transcript::h2::<GRID>(c, first, rest);
+        let raw_salt = if GRID { &[][..] } else { rho };
         for (x, &a) in rest
             .iter_mut()
-            .zip(rho.iter().chain(&self.message[p.t..p.n]))
+            .zip(raw_salt.iter().chain(&self.message[p.t..p.n]))
         {
             *x = add(*x, a as i16);
         }
@@ -259,7 +331,7 @@ impl Workspace {
     }
 }
 
-impl Prepared<'_> {
+impl<const GRID: bool> Prepared<'_, GRID> {
     pub fn target(&self) -> &[u16] {
         &self.ws.target[..self.ctx.profile.degree()]
     }
@@ -285,7 +357,7 @@ impl Prepared<'_> {
         }
         ws.s1[..p.n].copy_from_slice(s1);
         ws.s2[..p.n].copy_from_slice(s2);
-        let (header, stream) = ws.encode(self.ctx, self.mode, self.overflow);
+        let (header, stream) = ws.encode::<GRID>(self.ctx, self.mode, self.overflow);
         let used = 11 + self.overflow.len() + stream.len();
         let dst = out.get_mut(..used).ok_or(Error::Output)?;
         dst[..11].copy_from_slice(&header);

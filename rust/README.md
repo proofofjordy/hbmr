@@ -40,3 +40,7 @@ Single run on an Apple M5 Pro, Rust 1.100.0, release profile with overflow check
 | 1024 | Verify | 30.34 | 30.50 | 41.27 | 44.03 |
 
 The benchmark also prints batch p95 and maximum-body timings. Setup, randomness, sampling and file I/O are excluded. Reusing one public fixture keeps the numbers reproducible but says nothing about cold caches, concurrent load, secret-dependent timing or end-to-end signing cost.
+
+## Optional grid-salt experiment
+
+The [v5 comparison](grid-salt/) includes the Rust prototype, test vectors, record sizes and timings. Run `cargo test --locked --release --features grid-salt` to exercise both formats. The default API continues to use v4.
