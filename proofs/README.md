@@ -34,3 +34,7 @@ Uniqueness is relative to (M₂, integer s₁, integer s₂). Multiple signature
 The context supplies an authenticated registration. The oracle supplies hash-to-point outputs. The model constructs the transcripts. The proofs do not establish a probabilistic security reduction, hash or sampler security, side-channel resistance, or equivalence with Rust. Key generation and sampling are outside the model.
 
 [Replay.lean](test/Replay.lean) checks the transcript, signing equation, exact encoded bytes and both verifiers on [40 known-answer records](../test/README.md). Each profile and mode covers five lengths, including the capacity boundary and overflow. The final mode-11 case reaches 65,535 bytes. Both verifiers also reject all 40 trailing-byte mutations and nine selected malformed records from the 83 shared rejection fixtures. The replay oracle supplies recorded outputs only on the expected inputs. [Check.lean](test/Check.lean) adds tie, lift and payload examples.
+
+## Separate experiment
+
+The [v5 grid-salt experiment](experimental/) studies a reversible packing of the original salt and body. The check script builds it separately. No v4 theorem imports it.
