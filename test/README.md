@@ -1,8 +1,8 @@
 # HBMR v4 conformance data
 
-The Rust tests and Lean replay share [40 public known answers](vectors/). For each degree, the index is five times the mode plus a length case. The cases cover empty, capacity minus one, capacity, capacity plus one and longer overflow. The last case in mode 11 uses the maximum body length.
+The Rust tests and the Lean replay share [40 public known-answer records](vectors/). For each degree the file index is 5 × mode + length case, where the length cases are empty, capacity − 1, capacity, capacity + 1 and a longer overflow. The last mode-11 case uses the maximum body length.
 
-Each file contains decimal fields in this order, one field per line. An empty body occupies an empty line.
+Each file has one decimal field per line, in this order (an empty body is an empty line):
 
 ```text
 degree
@@ -21,6 +21,8 @@ packed M1
 packed salt
 ```
 
-Sender number 1 is implicit. The public [negative cases](reject/) were extracted from the v4 research harness. Each line contains the rule name, chain hex and record hex separated by vertical bars. Use the first known answer's public key for the selected profile. The context cases override registration as specified by their names. See [the Rust runner](../rust/tests/conformance.rs) for the exact setup. There are 41 cases for 512 and 42 for 1024.
+The sender number is always 1 and isn't stored.
 
-The fixtures contain no signing keys.
+The [negative cases](reject/) come from the v4 research harness: 41 for 512 and 42 for 1024. Each line is `rule|chain hex|record hex`. Use the public key from the first known-answer file for that profile; context cases override the registration as their names say. [The Rust runner](../rust/tests/conformance.rs) shows the exact setup.
+
+No signing keys are included.

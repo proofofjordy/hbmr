@@ -1,47 +1,47 @@
 # HBMR v4 in Lean 4
 
-A core Lean model of the deterministic encoding and recovery rules in the [working HBMR v4 specification](../HBMR-v4.txt). Both Falcon-512 and Falcon-1024 profiles are covered. This is research software. It makes no production security or NIST approval claim.
+A Lean model of the deterministic encoding and recovery rules in the [HBMR v4 spec](../HBMR-v4.txt), for both Falcon-512 and Falcon-1024. It is research code, with no claim of production security or NIST approval.
 
-## Check the model
+## Checking it
 
-The repository pins Lean 4.37.0. The model imports only `Init`. From the proofs directory with Lean available, run the first command for the proof file alone or the second for the full checks.
+Lean is pinned to 4.37.0 and the model imports only `Init`. From this directory, check just the main proof file, or run everything:
 
 ```sh
 lean HBMR.lean
 ./check.sh
 ```
 
-The full check treats warnings as errors, reports axiom dependencies for key theorems, checks boundary examples, and replays 40 records in Lean. No Mathlib, Python, C compiler, network service or signer is needed for replay once the pinned Lean toolchain is available.
+`check.sh` treats warnings as errors, prints the axioms the key theorems depend on, checks boundary examples and replays 40 records in Lean. Beyond the pinned toolchain it needs nothing: no Mathlib, Python, C compiler, network or signer.
 
-## What the proofs establish
+## What is proved
 
-| Theorem in [HBMR.lean](HBMR.lean) or linked module | Claim |
+| Theorem ([HBMR.lean](HBMR.lean) unless linked) | Claim |
 | --- | --- |
-| `payload_roundtrip`, `message_map_injective` | Prefix and overflow recover the body. For one fixed public context the pair of embedded and external messages determines the mode and body. |
-| `best_spec`, `accepted_hint` | The first minimum wins a tie. An accepted record has the prescribed hint decision. |
-| `lift_unique`, `lift_recovers`, `accepted_lift` | The norm permits at most one noncentral suffix value for 1024 and none for 512. The lift rule recovers the exact integer tail. |
-| `verify_mkRecord`, `verify_sound` | Round trip and extraction at the parsed-record boundary, using the base verifier's recovered-coordinate relation. |
+| `payload_roundtrip`, `message_map_injective` | Prefix plus overflow gives back the body. In a fixed public context, the embedded and external messages together determine the mode and body. |
+| `best_spec`, `accepted_hint` | On a tie the first minimum wins. An accepted record has the prescribed hint decision. |
+| `lift_unique`, `lift_recovers`, `accepted_lift` | The norm allows at most one noncentral suffix value for 1024 and none for 512. The lift rule recovers the exact integer tail. |
+| `verify_mkRecord`, `verify_sound` | Round trip and extraction for parsed records, using the base verifier's recovered-coordinate relation. |
 | `Coding.readSymbol_push`, `Coding.rans_roundtrip` | One-step interval lookup and inversion, and arithmetic recovery for a known sequence of allowed intervals. |
-| `wire_unique`, `direct_unique` | A fixed full Falcon-MRM tuple has at most one accepted representation. A decoder that omits re-encoding must prove equivalence for all inputs. |
-| [`wire_equation`](Equation.lean) | Every accepted byte record satisfies the coefficient-wise equation s₁ + h·s₂ = target modulo q with the recovered salt. The proof handles the lengths of the masked slices explicitly. |
-| [`hash1_input_injective`](Transcript.lean) | The H₁ input bytes determine the salt, M₁ and M₂ when the two vectors are canonical and have fixed lengths. This concerns input formatting only. |
-| [`Coding.rowFor_success`](Allocator.lean) | Positive total weight and a budget at least as large as the alphabet imply successful allocation, exact sum and positive frequencies. |
-| [`Coding.stream_guard`](Stream.lean) | For a valid witness, any successful tokenization satisfies the stream size guard. The proof derives the token count from the witness. |
-| `freshness_preserved`, `strong_freshness_preserved` | Deterministic freshness implications for a query log and a log of accepted responses. |
+| `wire_unique`, `direct_unique` | A fixed full Falcon-MRM tuple has at most one accepted encoding. A decoder that skips re-encoding must prove equivalence on all inputs. |
+| [`wire_equation`](Equation.lean) | Every accepted byte record satisfies s₁ + h·s₂ = target mod q coefficient-wise, with the recovered salt. The lengths of the masked slices are handled explicitly. |
+| [`hash1_input_injective`](Transcript.lean) | If both vectors are canonical with fixed lengths, the H₁ input bytes determine the salt, M₁ and M₂. This is about input formatting only. |
+| [`Coding.rowFor_success`](Allocator.lean) | With positive total weight and a budget at least the alphabet size, allocation succeeds with an exact sum and all frequencies positive. |
+| [`Coding.stream_guard`](Stream.lean) | For a valid witness, any successful tokenization passes the stream size guard. The token count is derived from the witness. |
+| `freshness_preserved`, `strong_freshness_preserved` | Deterministic freshness implications for a query log and for a log of accepted responses. |
 
-Uniqueness is relative to **(M₂, integer s₁, integer s₂)**. It does not imply one signature per body or per modular residue. For profile 1, the ±q ambiguity can affect any coefficient, including s₂ and the s₁ prefix. The prefix and s₂ are transmitted as integers. Only the reconstructed tail needs an explicit lift index. See `alternative_fits_iff` and Section 6.
+Uniqueness is relative to (M₂, integer s₁, integer s₂). It does not mean one signature per body or per residue mod q. In profile 1 the ±q ambiguity can hit any coefficient, s₂ and the s₁ prefix included. The prefix and s₂ are sent as integers, so only the reconstructed tail needs an explicit lift index. See `alternative_fits_iff` and Section 6 of the spec.
 
-## Proof boundary
+## What isn't
 
-- The context fixes an authenticated registration. The oracle supplies hash-to-point outputs. The model implements the input transcripts but assumes the external primitive. It has no key generation or sampler.
-- `verify_complete` at the byte boundary is conditional on encoder success and correct parsing of an honest record. These hypotheses are explicit. The unconditional uniqueness proof uses the final byte comparison.
-- `Coding.cdf_valid` checks returned frequency rows. The general allocation theorem still needs to be instantiated with the concrete weight arrays for every context. Composition of the adaptive decoder through the full byte parser remains open.
-- The model does not prove the security of Falcon-MRM, a probabilistic reduction, side-channel resistance, or implementation equivalence.
+- The context fixes an authenticated registration, and an oracle supplies hash-to-point outputs. The model builds the input transcripts but assumes the hash primitive. There is no key generation or sampler.
+- `verify_complete` at the byte level assumes the encoder succeeded and an honest record parsed correctly; both hypotheses are explicit. The unconditional uniqueness proof relies on the final byte comparison.
+- `Coding.cdf_valid` checks the frequency rows that come out. The general allocation theorem hasn't yet been instantiated with the concrete weight arrays for every context, and composing the adaptive decoder through the full byte parser is still open.
+- Nothing here proves Falcon-MRM secure, gives a probabilistic reduction, or covers side channels or equivalence with an implementation.
 
 ## Replay fixtures
 
-[Replay.lean](test/Replay.lean) checks both profiles, four modes and five lengths per mode. The cases include empty, capacity minus one, capacity, overflow and the maximum body length. It compares the encoded bytes and recovered integer pair, then checks rejection after appending a byte. It also checks nine selected malformed records from the shared rejection corpus, including redundant hints, nonzero padding, spare bits and lift errors. [Check.lean](test/Check.lean) adds tie, lift and payload examples.
+[Replay.lean](test/Replay.lean) covers both profiles, four modes and five lengths per mode: empty, capacity − 1, capacity, overflow and the maximum body length. It compares the encoded bytes and recovered integer pair, then checks that appending a byte is rejected. It also runs nine malformed records from the shared rejection set, including redundant hints, nonzero padding, spare bits and lift errors. [Check.lean](test/Check.lean) adds tie, lift and payload examples.
 
-Fixtures are public test data extracted from the v4 reference package described in the spec. Each file contains decimal fields, one per line, in this order: degree, mode, public polynomial, chain bytes, body, s1, s2, record bytes, salt, c1, mask, M2 bytes, packed M1 and packed salt. The sender is 1. The oracle replays supplied outputs on expected inputs. These checks exercise HBMR and do not validate SHAKE or the Falcon sampler.
+The fixtures are public test data taken from the v4 reference package named in the spec; [test/README.md](../test/README.md) gives the file format. The sender is 1. The oracle returns the supplied outputs for the expected inputs, so these checks test HBMR, not SHAKE or the Falcon sampler.
 
-The Python/C research harness is separate from this repository. No signing keys are included.
+The Python/C research harness lives outside this repository. No signing keys are included.

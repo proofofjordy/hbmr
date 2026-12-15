@@ -4,10 +4,10 @@ Experimental working specification · 15 December 2026
 
 Status
 
-This draft defines a research profile of Falcon-MRM [2]. It changes the message
-map and the transmitted representation. It is incompatible with v3, ordinary
-Falcon signatures and FN-DSA interfaces. No security category, certification,
-constant-time implementation or production readiness is claimed.
+This draft defines a research profile of Falcon-MRM [2] with a new message
+map and wire representation. It is not compatible with v3, ordinary Falcon
+signatures or FN-DSA interfaces. It claims no security category,
+certification, constant-time implementation or production readiness.
 
 Companion reference and data: HBMR-v4-reference.zip (4.0.0, local release)
 SHA-256 6f9ef49bbbb06133474ffcc23b2079ed4a8177fed5e84b16a1ceb89541784472
@@ -364,29 +364,29 @@ claimed. A separate analysis is needed for different base interfaces.
 
 8. Evidence and remaining work
 
-The companion contains two research implementations of the same design
-parameterized for 512 and 1024. They share code ancestry. For each profile,
-eight public test keys and 128 deterministic pseudorandom bodies per key
-per mode supplied 4,096 full-capacity records. The Falcon reference tree
-sampler [5] supplied integer preimages. All records were recovered and
-checked. The p95 is nearest rank. The counts are observations, not bounds.
+The companion has two research implementations of the same design, one
+for 512 and one for 1024, sharing code ancestry. For each profile, eight
+public test keys and 128 deterministic pseudorandom bodies per key per mode
+gave 4,096 full-capacity records, with integer preimages from the Falcon
+reference tree sampler [5]. Every record was recovered and checked. p95 is
+nearest rank. The counts are observations, not bounds.
 
 For a 150-byte body at n=512 in mode 01, 256 trials averaged 658.42 bytes
 versus 816 bytes for body plus padded Falcon. A 295-byte body in mode 11
-averaged 709.02 versus 961 bytes. The advantage depends on body size and
-mode. The record includes the sender, flags, length, overflow, rANS state
-and hint. The baseline excludes a sender identifier. Neither figure includes
-outer transport framing or key registration. The comparison includes gains
-from coefficient coding. It does not isolate the effect of recovery alone.
-No workload frequency or network-wide throughput claim follows.
+averaged 709.02 versus 961 bytes. The gain depends on body size and mode.
+The record counts the sender, flags, length, overflow, rANS state and hint;
+the baseline has no sender identifier. Neither side counts outer transport
+framing or key registration. Part of the gain comes from coefficient coding,
+so this does not measure recovery on its own, and says nothing about real
+workload mixes or network-wide throughput.
 
 The offline HBMR tests use 40 positive records, 83 named negative fixtures,
-intermediate transcripts and additional component tests. The mock adapter
-checks that two rejected attempts precede exactly one encoding and that an
-output failure does not cause a retry. Synthetic tests cover noncentral
-1024 lifts. Final equality failure is tested by injecting a mismatched
-encoder. These tests do not establish exhaustive branch coverage or validate
-Falcon signing. No timing evidence is claimed.
+intermediate transcripts and further component tests. A mock adapter checks
+that two rejected attempts come before exactly one encoding and that an
+output failure is not retried. Synthetic tests cover noncentral 1024 lifts,
+and a mismatched encoder is injected to exercise the final equality check.
+The tests do not give exhaustive branch coverage, do not validate Falcon
+signing, and provide no timing evidence.
 
 Before deployment, independently implement and cross-check the codec,
 review the theorem and its base assumptions, analyze multi-user and quantum
