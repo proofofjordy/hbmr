@@ -1,43 +1,36 @@
-# HBMR v4 in Lean 4
+# HBMR for Falcon
 
-A core Lean model of the deterministic encoding and recovery rules in the [working HBMR v4 specification](HBMR-v4.txt). Both Falcon-512 and Falcon-1024 profiles are covered. This is research software. It makes no production security or NIST approval claim.
+**Hint-Based Message Recovery (HBMR)** embeds a message prefix in a Falcon-MRM signature. The verifier recovers the prefix from the signature and appends any overflow carried in the record. A compressed hint appears only when nearest-point decoding would recover the wrong symbols.
 
-## Check the model
+[**Rust reference implementation**](rust/) · [**HBMR v4 specification**](HBMR-v4.txt) · [Test vectors](test/vectors/) · [Supporting proofs](proofs/)
 
-The repository pins Lean 4.37.0. The model imports only `Init`. With Lean available, run the first command for the proof file alone or the second for the full checks.
+HBMR v4 is experimental. It uses a dedicated Falcon-MRM preimage interface and a distinct wire format. Ordinary Falcon and FN-DSA signing APIs cannot produce these records directly. The project makes no production readiness, constant-time or certification claim.
+
+## Run the reference
+
+From a checkout with Rust and Cargo installed, run
 
 ```sh
-lean HBMR.lean
-./check.sh
+cd rust
+cargo test --locked --release
+cargo bench --locked --bench throughput
 ```
 
-The full check treats warnings as errors, reports axiom dependencies for key theorems, checks boundary examples, and replays 40 records in Lean. No Mathlib, Python, C compiler, network service or signer is needed for replay once the pinned Lean toolchain is available.
+The tests replay public records for both profiles and all four modes, check exact encoded bytes and reject malformed inputs. They require no signing key or Lean installation.
 
-## What the proofs establish
+## How much fits in a signature?
 
-| Part of [HBMR.lean](HBMR.lean) | Claim |
-| --- | --- |
-| `payload_roundtrip`, `message_map_injective` | Prefix and overflow recover the body. For one fixed public context the pair of embedded and external messages determines the mode and body. |
-| `best_spec`, `accepted_hint` | The first minimum wins a tie. An accepted record has the prescribed hint decision. |
-| `lift_unique`, `lift_recovers`, `accepted_lift` | The norm permits at most one noncentral suffix value for 1024 and none for 512. The lift rule recovers the exact integer tail. |
-| `verify_mkRecord`, `verify_sound` | Round trip and extraction at the parsed-record boundary, using the base verifier's recovered-coordinate relation. |
-| `Coding.readSymbol_push`, `Coding.rans_roundtrip` | One-step interval lookup and inversion, and arithmetic recovery for a known sequence of allowed intervals. |
-| `wire_unique`, `direct_unique` | A fixed full Falcon-MRM tuple has at most one accepted representation. A decoder that omits re-encoding must prove equivalence for all inputs. |
-| `freshness_preserved`, `strong_freshness_preserved` | Deterministic freshness implications for a query log and a log of accepted responses. |
+| Profile | Mode 00 | Mode 01 | Mode 10 | Mode 11 |
+| --- | ---: | ---: | ---: | ---: |
+| Falcon-512 | 117 B | 177 B | 237 B | 296 B |
+| Falcon-1024 | 238 B | 358 B | 479 B | 599 B |
 
-Uniqueness is relative to **(M₂, integer s₁, integer s₂)**. It does not imply one signature per body or per modular residue. Two lifts can satisfy the norm for the same residue. See `alternative_fits_iff` and Section 6.
+The table gives the maximum embedded prefix. Larger bodies carry their remaining bytes as authenticated overflow, up to 65,535 body bytes total. Denser modes fit more data and tend to require more hint bytes. [Table 1 of the specification](HBMR-v4.txt) reports measured record sizes from the original research harness.
 
-## Proof boundary
+## Implementation boundary
 
-- The context fixes an authenticated registration. The oracle supplies hash-to-point outputs. The model implements the input transcripts but assumes the external primitive. It has no key generation or sampler.
-- `verify_complete` at the byte boundary is conditional on encoder success and correct parsing of an honest record. These hypotheses are explicit. The unconditional uniqueness proof uses the final byte comparison.
-- `Coding.cdf_valid` checks returned frequency rows. Total success of the integer allocator and composition of the complete adaptive parser with the encoder remain open. The arithmetic stream-size result has an explicit token-count hypothesis.
-- The model does not prove the security of Falcon-MRM, a probabilistic reduction, side-channel resistance, or implementation equivalence.
+- **Registration** binds a chain identifier and sender number to an authenticated public polynomial and profile. A record cannot select a trusted key by itself.
+- **Encoding** starts with a fresh salt and a body. Rust constructs the target, checks the externally sampled integer pair against the norm and equation, then emits the record. Only norm rejection permits another attempt. Never retry for a smaller record.
+- **Verification** recovers both integer polynomials, checks the transcript and compares the canonical re-encoding before releasing the body. Recovery is public. Applications supply replay protection.
 
-## Replay fixtures
-
-[Replay.lean](test/Replay.lean) checks both profiles, four modes and five lengths per mode. The cases include empty, capacity minus one, capacity, overflow and the maximum body length. It compares the encoded bytes and recovered integer pair, then checks rejection after appending a byte. [Check.lean](test/Check.lean) adds tie, lift and payload examples.
-
-Fixtures are public test data extracted from the v4 reference package described in the spec. Each file contains decimal fields, one per line, in this order: degree, mode, public polynomial, chain bytes, body, s1, s2, record bytes, salt, c1, mask, M2 bytes, packed M1 and packed salt. The sender is 1. The oracle replays supplied outputs on expected inputs. These checks exercise HBMR and do not validate SHAKE or the Falcon sampler.
-
-The Python/C research harness is separate from this Lean repository. No signing keys are included.
+The [Rust guide](rust/README.md) covers the API, working memory and benchmarks. The [shared test data](test/) covers 40 known answers and 83 rejection cases. The [Lean model](proofs/) documents the mathematical results and remaining proof obligations. The secret-key sampler and key generation are outside this repository.
